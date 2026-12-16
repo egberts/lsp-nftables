@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lsp-nftables"
+version = "0.1.0"
+description = "LSP for native nftables ruleset file and its syntax"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["nftables-lark-prototype==0.1.0", "lark>=1.1,<2"]
+
+[project.scripts]
+nftables-lsp = "nftables_lsp.__main__:main"
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9"]
+
+[tool.setuptools.packages.find]
+include = ["nftables_lsp", "nftables_lsp.*"]
+
+[tool.setuptools.data-files]
+"share/nftables-lsp" = ["doc/autocompletion/first_tokens_all.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

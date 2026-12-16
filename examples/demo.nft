@@ -1,0 +1,27 @@
+table inet demo {
+    chain sample {
+        counter
+    }
+}
+
+table ip6 demo {
+    chain sample {
+        ip4 saddr 192.168.1.1;
+    }
+}
+
+map netdev {
+   
+}
+map {
+
+}
+
+table arp arpy {
+    chain arp_input {
+        type filter hook input priority 0; policy drop
+
+        arp htype 1 accept
+        icmp
+    }
+}
