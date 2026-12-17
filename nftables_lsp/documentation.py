@@ -1,6 +1,33 @@
 """Reference text shared by keyword hover and completion."""
 
+from dataclasses import dataclass
+
 NFT_MANUAL = "https://netfilter.org/projects/nftables/manpage.html"
+
+# Standard priority tables in the nftables manual. An empty hook applies to all hooks.
+IP_PRIORITIES = {
+    "raw": (-300, ""), "mangle": (-150, ""), "dstnat": (-100, "prerouting"),
+    "filter": (0, ""), "security": (50, ""), "srcnat": (100, "postrouting"),
+}
+BRIDGE_PRIORITIES = {
+    "dstnat": (-300, "prerouting"), "filter": (-200, ""),
+    "out": (100, "output"), "srcnat": (300, "postrouting"),
+}
+
+
+@dataclass(frozen=True)
+class ChainPriority:
+    family: str
+    hook: str
+
+    def values(self) -> dict[str, int]:
+        priorities = IP_PRIORITIES
+        if self.family == "bridge":
+            priorities = BRIDGE_PRIORITIES
+        elif self.family in {"arp", "netdev"}:
+            priorities = {"filter": IP_PRIORITIES["filter"]}
+        return {name: value for name, (value, hook) in priorities.items() if not hook or hook == self.hook}
+
 
 GET_ELEMENT_HELP = (
     "get element [family] <table> <set> { <element>[, ...] }",
@@ -9,6 +36,9 @@ GET_ELEMENT_HELP = (
 REPLACE_RULE_HELP = (
     "replace rule [family] <table> <chain> handle <id> <statement> …",
     "Replace the existing rule identified by its handle with the supplied statements.",
+)
+FLUSH_FLOW_HELP = (
+    "flush flow table [family] <table> <name>", "Clear the entries of the named meter.",
 )
 
 # Shared definitions for keywords that appear in several command productions.
@@ -215,17 +245,112 @@ KEYWORD_HELP = {
     ("flush_cmd", "table"): (
         "flush table [family] <name>", "Remove the rules in all chains of the named table.",
     ),
+    ("flush_cmd", "chain"): (
+        "flush chain [family] <table> <chain>", "Remove all rules from the named chain.",
+    ),
+    ("flush_cmd", "set"): (
+        "flush set [family] <table> <set>", "Remove all elements from the named set.",
+    ),
+    ("flush_cmd", "map"): (
+        "flush map [family] <table> <map>", "Remove all entries from the named map.",
+    ),
+    ("flush_cmd", "meter"): (
+        "flush meter [family] <table> <name>", "Clear the entries of the named meter.",
+    ),
+    ("flush_cmd", "ruleset"): (
+        "flush ruleset [family]", "Remove all tables and their contents, optionally in one address family.",
+    ),
+    ("flush_cmd", "flow"): FLUSH_FLOW_HELP,
+    ("flush_flow", "table"): FLUSH_FLOW_HELP,
     ("insert_cmd", "rule"): (
         "insert rule [family] <table> <chain> [handle <id> | index <index>] <statement> …",
         "Insert a rule at the start of the chain or before the specified rule.",
     ),
     ("rename_cmd", "chain"): (
-        "rename chain [family] <table> <chain> <new-name>", "Change the name of a chain.",
+        "rename chain [family] <table> <chain> <new-name>",
+        "Rename an existing chain within its table. The default family is ip.",
     ),
     ("replace_cmd", "rule"): REPLACE_RULE_HELP,
+    ("reset_cmd", "rule"): ("reset rule …", "Reset state attached to a single rule."),
+    ("reset_cmd", "rules"): (
+        "reset rules [family]\n"
+        "reset rules [table] [family] <table>\n"
+        "reset rules [chain] [family] <table> <chain>",
+        "Reset rule state across the ruleset or within the chosen family, table, or chain.",
+    ),
+    ("reset_cmd", "counter"): (
+        "reset counter [family] <table> <name>", "Display and reset a named packet and byte counter.",
+    ),
+    ("reset_cmd", "counters"): (
+        "reset counters [family]\nreset counters [table] [family] <table>",
+        "Display and reset named counters, optionally within a family or table.",
+    ),
+    ("reset_cmd", "quota"): (
+        "reset quota [family] <table> <name>", "Display and reset the usage tracked by a named quota.",
+    ),
+    ("reset_cmd", "quotas"): (
+        "reset quotas [family]\nreset quotas [table] [family] <table>",
+        "Display and reset named quotas, optionally within a family or table.",
+    ),
+    ("reset_cmd", "set"): (
+        "reset set [family] <table> <set>", "Reset state attached to the elements of the named set.",
+    ),
+    ("reset_cmd", "map"): (
+        "reset map [family] <table> <map>", "Reset state attached to the elements of the named map.",
+    ),
+    ("reset_cmd", "element"): (
+        "reset element [family] <table> <set-or-map> { <element>[, ...] }",
+        "Reset state attached to the selected elements in a set or map.",
+    ),
+    ("reset_reference", "table"): (
+        "reset { counters | quotas | rules } table [family] <table>",
+        "Limit the reset to the named table.",
+    ),
+    ("reset_reference", "chain"): (
+        "reset rules chain [family] <table> <chain>", "Limit the reset to rules in the named chain.",
+    ),
     ("delete_cmd", "table"): (
-        "delete table [family] <name>",
-        "Delete the named table in the specified address family.",
+        "delete table [family] { <name> | handle <id> }",
+        "Delete a table by name or handle. The default family is ip.",
+    ),
+    ("delete_cmd", "chain"): (
+        "delete chain [family] <table> { <chain> | handle <id> }",
+        "Delete an empty chain that is no longer referenced.",
+    ),
+    ("delete_cmd", "set"): (
+        "delete set [family] <table> { <set> | handle <id> }", "Delete a named set by name or handle.",
+    ),
+    ("delete_cmd", "map"): (
+        "delete map [family] <table> { <map> | handle <id> }", "Delete a map by name or handle.",
+    ),
+    ("delete_cmd", "element"): (
+        "delete element [family] <table> <set-or-map> { <element>[, ...] }",
+        "Delete entries from a named set or map.",
+    ),
+    ("delete_cmd", "flowtable"): (
+        "delete flowtable [family] <table> { <flowtable> | handle <id> }",
+        "Delete a flow offload table by name or handle.",
+    ),
+    ("delete_cmd", "ct"): (
+        "delete ct { helper | timeout | expectation } [family] <table> <name>\n"
+        "delete ct count [family] <table> { <name> | handle <id> }",
+        "Delete a connection tracking object.",
+    ),
+    ("delete_ct_type", "count"): (
+        "delete ct count [family] <table> { <name> | handle <id> }",
+        "Delete a concurrent connection limit by name or handle.",
+    ),
+    ("delete_ct_type", "expectation"): (
+        "delete ct expectation [family] <table> <name>", "Delete a named connection tracking expectation.",
+    ),
+    ("delete_ct_type", "helper"): (
+        "delete ct helper [family] <table> <name>", "Delete a named connection tracking helper.",
+    ),
+    ("delete_ct_type", "timeout"): (
+        "delete ct timeout [family] <table> <name>", "Delete a named connection tracking timeout policy.",
+    ),
+    ("removal_reference", "handle"): (
+        "handle <id>", "Select the object by its numeric handle in place of its name.",
     ),
     ("destroy_cmd", "table"): (
         "destroy table [family] { <table> | handle <id> }",
@@ -293,6 +418,39 @@ KEYWORD_HELP = {
         "list tables [family]",
         "List all nftables tables. Supply an address family to restrict the list to that family.",
     ),
+    ("list_flow", "table"): (
+        "list flow table [family] <table> <name>", "Display the named meter.",
+    ),
+    ("list_flow", "tables"): (
+        "list flow tables [family]", "Display meters, optionally filtered by address family.",
+    ),
+    ("list_ct_type", "count"): (
+        "list ct count [family] <table> <name>", "Display the named connection limit.",
+    ),
+    ("list_ct_type", "counts"): (
+        "list ct counts [family]\nlist ct counts [table] [family] <table>",
+        "List connection limits, optionally scoped to a family or table.",
+    ),
+    ("list_ct_type", "helper"): (
+        "list ct helper [family] <table> <name>", "Display the named connection tracking helper.",
+    ),
+    ("list_ct_type", "helpers"): (
+        "list ct helpers table [family] <table>", "List connection tracking helpers in the named table.",
+    ),
+    ("list_ct_type", "timeout"): (
+        "list ct timeout [family] <table> <name>\nlist ct timeout table [family] <table>",
+        "Display a named connection tracking timeout policy or list the policies in a table.",
+    ),
+    ("list_ct_type", "expectation"): (
+        "list ct expectation [family] <table> <name>\nlist ct expectation table [family] <table>",
+        "Display a named connection tracking expectation or list the expectations in a table.",
+    ),
+    ("list_reference", "table"): (
+        "table [family] <name>", "Limit the listing to objects in the named table.",
+    ),
+    ("list_reference", "device"): (
+        "list hooks [family] device <name>", "Limit the hook listing to the named network device.",
+    ),
     ("monitor_cmd", "new"): (
         "monitor new [<object>] [<format>]", "Show creation events.",
     ),
@@ -331,14 +489,36 @@ KEYWORD_HELP = {
     ),
 }
 
+for target in ("counter", "quota", "limit", "secmark", "synproxy", "tunnel"):
+    KEYWORD_HELP["delete_cmd", target] = (
+        f"delete {target} [family] <table> {{ <name> | handle <id> }}",
+        f"Delete the named {target} object by name or handle.",
+    )
+
+for kind in ("count", "expectation", "helper", "timeout"):
+    syntax, description = KEYWORD_HELP["delete_ct_type", kind]
+    KEYWORD_HELP["destroy_ct_type", kind] = (
+        syntax.replace("delete", "destroy", 1), description.removesuffix(".") + " if it exists.",
+    )
+    KEYWORD_HELP["add_ct_type", kind] = (
+        f"[add] ct {kind} [family] <table> <name> {{ … }}", KEYWORD_DESCRIPTIONS[kind],
+    )
+
 
 def preferred_markup(formats: list[str]) -> str:
     return next((kind for kind in formats if kind in {"markdown", "plaintext"}), "plaintext")
 
 
-def keyword_help(production: str | None, word: str, kind: str) -> dict[str, str] | None:
-    entry = KEYWORD_HELP.get((production, word))
-    if entry is None and production is not None and not production.endswith("_cmd"):
+def keyword_help(production: str | ChainPriority | None, word: str, kind: str) -> dict[str, str] | None:
+    if isinstance(production, ChainPriority):
+        value = production.values()[word]
+        entry = (
+            f"priority {word}",
+            f"The mnemonic resolves to {value} for the {production.family} family at the {production.hook} hook.",
+        )
+    else:
+        entry = KEYWORD_HELP.get((production, word))
+    if entry is None and isinstance(production, str) and not production.endswith("_cmd"):
         entry = KEYWORD_HELP.get(("input", word))
     if entry is None:
         description = KEYWORD_DESCRIPTIONS.get(word)
@@ -346,8 +526,21 @@ def keyword_help(production: str | None, word: str, kind: str) -> dict[str, str]
             return None
         syntax = word
         if production == "family_spec_explicit":
-            syntax = f"add table {word} <name>"
-        if production is not None and production.endswith("_cmd"):
+            syntax = f"[add] table {word} <name>"
+        if production == "add_family":
+            syntax = f"[add] <target> {word} …"
+        if production == "removal_reference":
+            syntax = f"{{ delete | destroy }} <target> {word} …"
+        if production == "list_reference":
+            syntax = f"list <target> {word} …"
+        if production == "flush_reference":
+            description = f"Restrict the flush to the {word} address family.\n\n{description}"
+        if production == "reset_reference":
+            description = f"Restrict the reset to the {word} address family.\n\n{description}"
+        if production == "rename_reference":
+            syntax = f"rename chain {word} <table> <chain> <new-name>"
+            description = f"Select the {word} address family for the chain to rename.\n\n{description}"
+        if isinstance(production, str) and production.endswith("_cmd"):
             verb = production.removesuffix("_cmd")
             target = "vm json" if word == "vm" else word
             syntax = f"{verb} {target} …"

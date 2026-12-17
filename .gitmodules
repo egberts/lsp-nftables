@@ -1,0 +1,3 @@
+[submodule "doc/vim-syntax-nftables"]
+	path = doc/vim-syntax-nftables
+	url = https://github.com/egberts/vim-syntax-nftables

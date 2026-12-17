@@ -11,7 +11,7 @@ from lark.exceptions import UnexpectedInput
 from nftables_lark.parser import build_parser
 
 from .analysis import LINE_BREAK, position
-from .documentation import keyword_help
+from .documentation import ChainPriority, keyword_help
 
 CATALOG_NAME = "first_tokens_all.json"
 TOP_LEVEL_MARKERS = {"$END", "TABLE", "INCLUDE"}
@@ -58,6 +58,7 @@ KEYWORD = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 COMMENT_OR_STRING = re.compile(r'#[^\r\n]*|"(?:\\.|[^"\\])*("|\Z)', re.DOTALL)
 NEXT_WORD = re.compile(r"(?:[ \t\f]|\\\r?\n)+([A-Za-z0-9_-]+)")
 COMPLETION_KIND_KEYWORD = 14
+KeywordContext = tuple[set[str], str | ChainPriority | None]
 
 
 @lru_cache(maxsize=1)
@@ -81,6 +82,17 @@ def completion_catalog() -> tuple[dict[str, tuple[str, ...]], dict[str, frozense
         )
     }
     first_tokens["table_ct_type"] = first_tokens["ct_obj_type"] | {"COUNT"}
+    for production in ("add_ct_type", "delete_ct_type", "destroy_ct_type"):
+        first_tokens[production] = first_tokens["table_ct_type"]
+    first_tokens["removal_reference"] = first_tokens["family_spec_explicit"] | {"HANDLE"}
+    first_tokens["list_reference"] = first_tokens["family_spec_explicit"] | {"TABLE", "DEVICE"}
+    first_tokens["list_ct_type"] = first_tokens["ct_obj_type"] | {"COUNT", "COUNTS", "HELPERS"}
+    first_tokens["list_flow"] = frozenset({"TABLE", "TABLES"})
+    first_tokens["flush_reference"] = first_tokens["family_spec_explicit"]
+    first_tokens["flush_flow"] = frozenset({"TABLE"})
+    first_tokens["reset_reference"] = first_tokens["family_spec_explicit"] | {"TABLE", "CHAIN"}
+    first_tokens["rename_reference"] = first_tokens["family_spec_explicit"]
+    first_tokens["add_family"] = first_tokens["family_spec_explicit"]
     first_tokens["chain_options"] = frozenset({"DEVICES"}).union(*(
         first_tokens[name] for name in ("common_block", "hook_spec", "policy_spec", "flags_spec", "comment_spec")
     ))
@@ -124,9 +136,8 @@ def word_at_caret(source: str, caret: dict) -> tuple[int, int, int] | None:
     return start, offset, end
 
 
-def add_table_context(tokens: list[Token], accepted: set[str]) -> tuple[set[str], str | None] | None:
-    # Only braces opened by these declarations introduce a completion scope.
-    # Other braces can contain data literals, expressions, or anonymous chains.
+def statement_keyword_context(tokens: list[Token], accepted: set[str]) -> KeywordContext | None:
+    # Track statement boundaries separately from separators inside braces.
     scopes: list[tuple[int, tuple[str, ...]]] = []
     start = 0
     for index, token in enumerate(tokens):
@@ -139,20 +150,58 @@ def add_table_context(tokens: list[Token], accepted: set[str]) -> tuple[set[str]
             start = index + 1
 
     item = tuple(token.type for token in tokens[start:])
+    header = scopes[0][1] if scopes else item
+    if len(header) > 1 and header[0] in {"LIST", "FLUSH", "RESET", "RENAME"}:
+        if scopes or header[:2] == ("RESET", "RULE"):
+            return set(), None
+        verb = header[0].lower()
+        if header == ("LIST", "CT"):
+            return accepted, "list_ct_type"
+        if header in {("LIST", "FLOW"), ("FLUSH", "FLOW")}:
+            return accepted, f"{verb}_flow"
+        return accepted, f"{verb}_reference"
+    if len(header) > 1 and header[0] in {"DELETE", "DESTROY"}:
+        if scopes or header[1] == "RULE":
+            return set(), None
+        if header[1:] == ("CT",):
+            return accepted, f"{header[0].lower()}_ct_type"
+        return accepted, "removal_reference"
+    if item[:1] == ("TYPE",) and item[-1] == "PRIORITY" and "HOOK" in item and "IDENT" in accepted:
+        # Only a chain hook declaration has a base-chain priority slot.
+        config_header = header[1:] if header[:1] in {("ADD",), ("CREATE",)} else header
+        if (len(scopes) == 1 and config_header[:1] == ("CHAIN",)) or (
+            len(scopes) == 2 and config_header[:1] == ("TABLE",) and scopes[1][1][:1] == ("CHAIN",)
+        ):
+            _, first_tokens = completion_catalog()
+            family = config_header[1] if config_header[1] in first_tokens["family_spec_explicit"] else "IP"
+            hook = tokens[start + item.index("HOOK") + 1]
+            return accepted, ChainPriority(family.lower(), str(hook))
+    if header[:1] == ("ADD",):
+        header = header[1:]
     if not scopes:
-        if item == ("ADD", "TABLE"):
+        if header == ("TABLE",):
             return accepted, "family_spec_explicit"  # Bison state 11.
-        return None
-    if scopes[0][1][:2] != ("ADD", "TABLE"):
+        if header == ("CT",):
+            return accepted, "add_ct_type"  # Bison state 39.
+        if header in TABLE_OBJECT_BLOCKS or header == ("ELEMENT",):
+            return accepted, "add_family"
         return None
 
-    block = "table_block"
-    if len(scopes) > 1:
+    if header[:1] == ("TABLE",) and len(scopes) == 1:
+        block = "table_block"
+        nested_scopes = []
+    elif header[:1] == ("TABLE",):
         block = TABLE_OBJECT_BLOCKS.get(scopes[1][1][:-1])
-        if len(scopes) == 3 and block == "tunnel_block" and len(scopes[2][1]) == 1:
-            block = TUNNEL_BLOCKS.get(scopes[2][1][0])
-        elif len(scopes) > 2:
+        nested_scopes = scopes[2:]
+    else:
+        object_type = header[:2] if header[:1] == ("CT",) else header[:1]
+        block = TABLE_OBJECT_BLOCKS.get(object_type)
+        nested_scopes = scopes[1:]
+    if nested_scopes:
+        if len(nested_scopes) != 1 or block != "tunnel_block":
             return None
+        tunnel_header = nested_scopes[0][1]
+        block = TUNNEL_BLOCKS.get(tunnel_header[0]) if len(tunnel_header) == 1 else None
     if block is None:
         return None
     if not item:
@@ -176,12 +225,29 @@ def add_table_context(tokens: list[Token], accepted: set[str]) -> tuple[set[str]
     return None
 
 
-def keyword_context(before: str) -> tuple[set[str], str | None] | None:
-    interactive = build_parser().parse_interactive(before)
-    try:
-        tokens = interactive.exhaust_lexer()
-    except UnexpectedInput:
-        return None
+def keyword_context(before: str) -> KeywordContext | None:
+    while True:
+        interactive = build_parser().parse_interactive(before)
+        tokens = []
+        try:
+            tokens.extend(interactive.iter_parse())
+            break
+        except UnexpectedInput:
+            # Some add_cmd targets are understood only through the implicit
+            # form in the sibling grammar. Retry for editor help at that prefix.
+            if not tokens or tokens[-1].type != "ADD":
+                return None
+            if len(tokens) > 1 and tokens[-2].type not in STATEMENT_SEPARATORS:
+                return None
+            if sum(token.type == "LBRACE" for token in tokens) != sum(
+                token.type == "RBRACE" for token in tokens
+            ):
+                return None
+            add = tokens[-1]
+            target = NEXT_WORD.match(before, add.end_pos)
+            if target is None or target[1] not in keyword_candidates(set(), "add_cmd"):
+                return None
+            before = before[:add.start_pos] + " " * len(add) + before[add.end_pos:]
 
     accepted = interactive.accepts()
     top_level = TOP_LEVEL_MARKERS <= accepted
@@ -199,9 +265,9 @@ def keyword_context(before: str) -> tuple[set[str], str | None] | None:
                 return None
             production = command
     if production is None:
-        table_context = add_table_context(tokens, accepted)
-        if table_context is not None:
-            return table_context
+        context = statement_keyword_context(tokens, accepted)
+        if context is not None:
+            return context
         for index in range(len(tokens) - 1, -1, -1):
             token_type = tokens[index].type
             if token_type in STATEMENT_SEPARATORS:
@@ -212,7 +278,9 @@ def keyword_context(before: str) -> tuple[set[str], str | None] | None:
     return accepted, production
 
 
-def keyword_candidates(accepted: set[str], production: str | None) -> set[str]:
+def keyword_candidates(accepted: set[str], production: str | ChainPriority | None) -> set[str]:
+    if isinstance(production, ChainPriority):
+        return set(production.values())
     if production == "table_flags":
         return set(TABLE_FLAG_NAMES)
     spellings, first_tokens = completion_catalog()
@@ -221,7 +289,10 @@ def keyword_candidates(accepted: set[str], production: str | None) -> set[str]:
     if production is not None:
         # LAST can stand in for an identifier, so leave it out of keyword suggestions.
         candidates = first_tokens[production] - {"LAST"}
-        if production == "monitor_cmd":
+        if production in {
+            "monitor_cmd", "removal_reference", "list_reference", "list_ct_type", "list_flow",
+            "flush_reference", "flush_flow", "reset_reference", "rename_reference",
+        }:
             candidates &= accepted
         keywords.update(word for token in candidates for word in spellings.get(token, ()))
         if production == "describe_cmd":

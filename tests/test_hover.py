@@ -18,7 +18,7 @@ def test_table_declaration_hover_at_start_of_buffer():
     assert info["contents"]["value"].startswith("`table [family] <name> { … }`")
     item, = complete("ta", at(2), "markdown")
     assert item["documentation"] == info["contents"]
-    assert hover(source, at(6))["contents"]["value"].startswith("inet\n\nAddress family")
+    assert hover(source, at(6))["contents"]["value"].startswith("[add] table inet <name>\n\nAddress family")
 
 
 def test_replace_rule_hover_describes_required_handle():
@@ -131,7 +131,7 @@ def test_every_monitor_option_has_shared_hover_and_completion_help():
     ("destroy", 1, "destroy <object> …"),
     ("list", 1, "list <object> …"),
     ("add table inet demo", 5, "add table [family] <name> [ { … } ]"),
-    ("delete table inet demo", 8, "delete table [family] <name>"),
+    ("delete table inet demo", 8, "delete table [family] { <name> | handle <id> }"),
 ])
 def test_verb_and_table_hover(source, character, syntax):
     contents = hover(source, at(character))["contents"]

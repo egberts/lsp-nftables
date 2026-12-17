@@ -1,12 +1,20 @@
+replace rule ip mytable mychain icmp htype 1
+create table mytable
+create table ip6 mytable
+create table netdev mytable { }
+create chain bridge mychain
+create chain bridge_table mychain
+create chain arp mychain { }
+create set
 destroy table mytable
+destroy chain mytable mychain
+destroy counter arp mytable mycounter
+
 monitor trace vm json
 
+delete table mytable
 
-
-
-delete
-
-, get, list, reset, flush, rename, describe, import, export, destroy, and monitor.
+get, list, reset, flush, rename, describe, import, export, destroy, and monitor.
 
 table inet mytable {
     chain mychain {

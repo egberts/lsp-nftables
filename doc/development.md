@@ -33,7 +33,7 @@ checkout, use pytest from the sibling checkout to run the focused suite.
 
 ```sh
 PYTHONPATH="$PWD/../lark-nftables" ../lark-nftables/.venv/bin/python -m pytest -q \
-  tests/test_completion.py -k 'top_level or verb_keywords_match_bison_state or add_table'
+  tests/test_completion.py -k 'top_level or verb_keywords_match_bison_state or add_table or removal or list or flush or reset or rename or priority'
 ```
 
 State 1 checks the complete keyword set against
@@ -147,21 +147,32 @@ still offers `inet`. The `last` identifier remains deferred.
 
 After `list `, state 26 expects [`list_cmd`](autocompletion/first_tokens_list_cmd.json).
 Regression tests compare all 28 keyword shifts and check that `list ta`
-offers both `table` and `tables`. Either target can be followed by a family
-keyword such as `inet`.
+offers both `table` and `tables`. Follow-up completion covers the address
+families, table filters, `list flow table` and `list flow tables`, CT object
+kinds and their table filters, and the `list hooks` device filter. These
+keywords share help between completion and hover. Object and device names
+are user input. Rule and block contents remain outside this pass.
 
 After `delete `, state 24 expects [`delete_cmd`](autocompletion/first_tokens_delete_cmd.json).
 Regression tests compare all 14 keyword shifts and check that `delete ta`
-offers only `table`. After `delete table in`, completion still offers `inet`.
+offers only `table`. Reference completion follows the Bison paths for all
+non-rule targets. It offers the six address families, all four `ct` kinds,
+and `handle` where the corresponding reference allows it. A table handle
+can follow an optional family. An object handle follows the table name.
+The target, family, and handle help is shared by hover and completion.
+The keyword pass ends at rule and block contents. Names and numeric handles
+are user input.
 
 After `get `, state 25 expects [`get_cmd`](autocompletion/first_tokens_get_cmd.json).
 Its only keyword is `element`. Regression tests check `get el` → `element`
 and `get element in` → `inet`.
 
 After `flush `, state 28 expects [`flush_cmd`](autocompletion/first_tokens_flush_cmd.json).
-Regression tests compare all seven keyword shifts and check that `flush ta`
-offers only `table`. Completion still offers `inet` after `flush table in`
-and `table` after `flush flow ta`.
+Regression tests cover all seven targets and their follow-up keyword states.
+State 153 offers only `table` after `flush flow`, and state 560 offers the
+six address families after `flush flow table`. The other targets accept a
+family directly. Target and family help is shared by hover and completion.
+Object names are user input.
 
 After `create `, state 22 expects [`create_cmd`](autocompletion/first_tokens_create_cmd.json).
 Regression tests compare all 13 keyword shifts and check that `create ta`
@@ -176,19 +187,29 @@ These verb prefixes also use the corresponding Bison state.
 | Verb | State | Candidates |
 | --- | --- | --- |
 | `replace` | 21 | `rule`. `replace ru` offers only `rule` and shows the required handle in the help. |
-| `reset` | 27 | Nine targets, including both `counter` and `counters`. |
-| `rename` | 29 | `chain`. |
+| `reset` | 27 | Nine targets. Follow-up keywords cover address families, `table` for counters, quotas, and rules, and `chain` for rules. The `rule` and element-block paths stop before their contents. |
+| `rename` | 29, 156 | `chain`, followed by the six optional address-family keywords. The table name, existing chain name, and new name are user input. |
 | `describe` | 30 | 61 keyword shifts plus the global scanner aliases `ibriport` and `obriport`. The `secpath` alias requires the `meta` scanner state. |
 | `import` | 31 | `json`, `ruleset`, `vm`, `xml`. |
 | `export` | 32 | `json`, `ruleset`, `vm`, `xml`. |
 | `destroy` | 33 | All 14 targets in [`destroy_cmd`](autocompletion/first_tokens_destroy_cmd.json), with help shared by hover and completion. `destroy ta` offers only `table`. |
 | `monitor` | 34, 304, 868 | All 12 options in [`monitor_cmd`](autocompletion/first_tokens_monitor_cmd.json). Empty event and object alternatives make the later shifts available after `monitor`. `monitor tr` offers only `trace`. |
 
+`destroy` reference completion covers the same keyword positions as `delete`,
+with target-specific Bison checks. Bison accepts `handle` for `destroy set`
+and requires a name for `destroy map`. Completion and hover stop at the rule
+and block boundaries.
+
 Apply the same checks when adding deeper command contexts. Rule semantics
 for `replace` remain a later step. Verify candidate lists and replacement
 ranges on incomplete buffers in both editors.
 
-### Families and declarations under `add table`
+### Families and declarations under `[add] table`
+
+The state-1 regression compares the destination of every `add_cmd` keyword
+shift with its counterpart after explicit `add` in state 20. It checks
+completion and hover for both forms. The table and nested declaration tests
+also run twice, with and without `add`.
 
 Bison state 11 offers `arp`, `bridge`, `inet`, `ip`, `ip6`, and `netdev`
 after `add table`. The family is optional and defaults to `ip`. Inside the
@@ -201,6 +222,19 @@ completion at the start of a line covers configuration and directives.
 Rule semantics are deferred. Some upstream options, such as a flowtable's
 `counter` or ERSPAN `direction`, are available in completion before the
 sibling Lark grammar can parse them.
+
+For completion and hover, the LSP can retry an explicit Bison `add` form
+using its implicit form when the sibling grammar accepts only the latter.
+Syntax diagnostics still use the original buffer.
+
+### Base-chain priorities
+
+After `type <type> hook <hook> … priority` in a base chain, completion offers
+the standard mnemonics for the chain's family and hook. Hover shows the
+integer represented by the mnemonic, including when it is followed by an
+arithmetic offset. For example, `filter` means `0` in an `inet` chain and
+`-200` in a `bridge` chain. The default family is `ip`.
+[Standard priorities in the nftables manual](https://netfilter.org/projects/nftables/manpage.html)
 
 ## Roadmap to a full nftables LSP
 
