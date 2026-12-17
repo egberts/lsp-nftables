@@ -19,14 +19,19 @@ def diagnostics(source: str, source_name: str) -> list[dict]:
         parse(source, source_name=source_name, resolve_includes=False)
     except UnexpectedInput as error:
         token = getattr(error, "token", None)
-        if getattr(token, "type", None) == "$END":
+        token_type = getattr(token, "type", None)
+        if token_type == "$END":
             start = end = len(source)
             message = "Unexpected end of ruleset"
         else:
             start = min(len(source), max(0, error.pos_in_stream))
-            token_end = getattr(token, "end_pos", None)
-            end = min(len(source), max(start + 1, token_end or 0))
-            message = f"Unexpected input {source[start:end]!r}"
+            if token_type == "NEWLINE":
+                end = start
+                message = "Incomplete statement before end of line"
+            else:
+                token_end = getattr(token, "end_pos", None)
+                end = min(len(source), max(start + 1, token_end or 0))
+                message = f"Unexpected input {source[start:end]!r}"
         return [{
             "range": {"start": position(source, start), "end": position(source, end)},
             "severity": 1,

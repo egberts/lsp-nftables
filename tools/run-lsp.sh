@@ -1,10 +1,13 @@
-#!/home/wolfe/work/chatgpt/lsp-nftables/.venv/lsp/bin/python
-from pathlib import Path
-import sys
+#!/bin/sh
+set -eu
 
-root = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(root), str(root.parent / "lark-nftables")]
+launcher=$(realpath "$0")
+tools_dir=$(dirname "$launcher")
+interpreter="$tools_dir/../.venv/lsp/bin/python"
 
-from nftables_lsp.__main__ import main
+if [ ! -x "$interpreter" ]; then
+    printf '%s\n' "Create the .venv/lsp environment described in the README." >&2
+    exit 1
+fi
 
-raise SystemExit(main())
+exec "$interpreter" "$tools_dir/run-lsp.py" "$@"

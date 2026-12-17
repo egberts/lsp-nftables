@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "LSP for native nftables ruleset file and its syntax"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["nftables-lark-prototype==0.1.0", "lark>=1.1,<2"]
+dependencies = ["lark>=1.1,<2"]
 
 [project.scripts]
 nftables-lsp = "nftables_lsp.__main__:main"

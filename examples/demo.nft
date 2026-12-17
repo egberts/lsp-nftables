@@ -1,27 +1,15 @@
-table inet demo {
-    chain sample {
-        counter
-    }
-}
+destroy table mytable
+monitor trace vm json
 
-table ip6 demo {
-    chain sample {
-        ip4 saddr 192.168.1.1;
-    }
-}
 
-map netdev {
-   
-}
-map {
 
-}
 
-table arp arpy {
-    chain arp_input {
-        type filter hook input priority 0; policy drop
+delete
 
-        arp htype 1 accept
-        icmp
+, get, list, reset, flush, rename, describe, import, export, destroy, and monitor.
+
+table inet mytable {
+    chain mychain {
+
     }
 }

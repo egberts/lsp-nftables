@@ -25,6 +25,25 @@ production, and Lark terminal names so the discrepancy can become a regression
 test. The two upstream source files carry their own copyright and GPLv2
 notices in their headers.
 
+### Check changes to first tokens
+
+Run the Bison regression checks whenever you add or change a keyword that
+can start a statement or a command production. From the `lsp-nftables`
+checkout, use pytest from the sibling checkout to run the focused suite.
+
+```sh
+PYTHONPATH="$PWD/../lark-nftables" ../lark-nftables/.venv/bin/python -m pytest -q \
+  tests/test_completion.py -k 'top_level or verb_keywords_match_bison_state or add_table'
+```
+
+State 1 checks the complete keyword set against
+[`nftables-tokens-first-level.dot`](nftables-tokens-first-level.dot) and
+requires the Bison token declaration, scanner rule, and the Lark token to
+agree for each keyword. It also checks every typed prefix and its
+replacement range. Add the corresponding DOT state to the verb regression
+when implementing a new command production. The state checks also verify
+that every offered keyword has matching hover and completion documentation.
+
 ## Reuse from lark-nftables
 
 The sibling checkout's `nftables_lark.parse(text, source_name=...)` builds a
@@ -64,9 +83,13 @@ completion can build on the same handler once symbol binding is available in
 buffers.
 
 The [completion catalog](autocompletion/README-first_tokens.md) contains
-FIRST sets derived from the Bison grammar. Each per-nonterminal file describes
-which terminals can **begin that production**, along with nullable alternatives
-and terminal spellings. For example,
+FIRST sets derived from the Bison grammar. At the start of a top-level
+statement, completion uses the `input` FIRST set, checked against state 1
+in the DOT graph and the scanner spellings. New commands require a real
+newline or semicolon after the previous statement. The scanner's `last`
+token is deferred as an identifier value. Each per-nonterminal file
+describes which terminals can **begin that production**, along with
+nullable alternatives and terminal spellings. For example,
 [`chain_policy`](autocompletion/first_tokens_chain_policy.json) contributes
 `accept` and `drop`, while
 [`family_spec`](autocompletion/first_tokens_family_spec.json) contributes the
@@ -109,16 +132,87 @@ permits an identifier. Use the state to decide which catalog entries apply.
 
 [Lark interactive parser](https://lark-parser.readthedocs.io/en/stable/classes.html#interactiveparser) · [LSP completion](https://github.com/microsoft/language-server-protocol/blob/gh-pages/_specifications/lsp/3.17/language/completion.md)
 
+### Command targets after a verb
+
+State 1 covers the first token of a statement. After `add `, the
+[DOT graph](nftables-tokens-first-level.dot) moves to state 20 and expects
+[`add_cmd`](autocompletion/first_tokens_add_cmd.json). This context covers
+object keywords such as `table`, `chain`, and `rule`, as well as family
+keywords that begin an add-rule shorthand.
+
+Completion now uses the `add_cmd` catalog immediately after a top-level
+`add`. Regression tests compare all 20 keyword shifts against state 20,
+check that `add ta` offers only `table`, and check that `add table in`
+still offers `inet`. The `last` identifier remains deferred.
+
+After `list `, state 26 expects [`list_cmd`](autocompletion/first_tokens_list_cmd.json).
+Regression tests compare all 28 keyword shifts and check that `list ta`
+offers both `table` and `tables`. Either target can be followed by a family
+keyword such as `inet`.
+
+After `delete `, state 24 expects [`delete_cmd`](autocompletion/first_tokens_delete_cmd.json).
+Regression tests compare all 14 keyword shifts and check that `delete ta`
+offers only `table`. After `delete table in`, completion still offers `inet`.
+
+After `get `, state 25 expects [`get_cmd`](autocompletion/first_tokens_get_cmd.json).
+Its only keyword is `element`. Regression tests check `get el` → `element`
+and `get element in` → `inet`.
+
+After `flush `, state 28 expects [`flush_cmd`](autocompletion/first_tokens_flush_cmd.json).
+Regression tests compare all seven keyword shifts and check that `flush ta`
+offers only `table`. Completion still offers `inet` after `flush table in`
+and `table` after `flush flow ta`.
+
+After `create `, state 22 expects [`create_cmd`](autocompletion/first_tokens_create_cmd.json).
+Regression tests compare all 13 keyword shifts and check that `create ta`
+offers only `table`. After `create table in`, completion still offers `inet`.
+
+After `insert `, state 23 expects [`insert_cmd`](autocompletion/first_tokens_insert_cmd.json).
+Its only keyword is `rule`. Regression tests check `insert ru` → `rule`
+and `insert rule in` → `inet`.
+
+These verb prefixes also use the corresponding Bison state.
+
+| Verb | State | Candidates |
+| --- | --- | --- |
+| `replace` | 21 | `rule`. `replace ru` offers only `rule` and shows the required handle in the help. |
+| `reset` | 27 | Nine targets, including both `counter` and `counters`. |
+| `rename` | 29 | `chain`. |
+| `describe` | 30 | 61 keyword shifts plus the global scanner aliases `ibriport` and `obriport`. The `secpath` alias requires the `meta` scanner state. |
+| `import` | 31 | `json`, `ruleset`, `vm`, `xml`. |
+| `export` | 32 | `json`, `ruleset`, `vm`, `xml`. |
+| `destroy` | 33 | All 14 targets in [`destroy_cmd`](autocompletion/first_tokens_destroy_cmd.json), with help shared by hover and completion. `destroy ta` offers only `table`. |
+| `monitor` | 34, 304, 868 | All 12 options in [`monitor_cmd`](autocompletion/first_tokens_monitor_cmd.json). Empty event and object alternatives make the later shifts available after `monitor`. `monitor tr` offers only `trace`. |
+
+Apply the same checks when adding deeper command contexts. Rule semantics
+for `replace` remain a later step. Verify candidate lists and replacement
+ranges on incomplete buffers in both editors.
+
+### Families and declarations under `add table`
+
+Bison state 11 offers `arp`, `bridge`, `inet`, `ip`, `ip6`, and `netdev`
+after `add table`. The family is optional and defaults to `ip`. Inside the
+braces, state 1518 supplies the table declarations and directives. State
+1801 supplies the four `ct` object kinds. Table flag names come from the
+manual because Bison reads them as strings.
+
+The object and tunnel block candidates use their Bison catalogs. Chain
+completion at the start of a line covers configuration and directives.
+Rule semantics are deferred. Some upstream options, such as a flowtable's
+`counter` or ERSPAN `direction`, are available in completion before the
+sibling Lark grammar can parse them.
+
 ## Roadmap to a full nftables LSP
 
-1. **Run the editor loop.** Use full document sync over stdio and publish
-   versioned syntax diagnostics on open and edit. Clear them on close. Verify
-   that an unsaved missing brace is flagged and that restoring it clears the
-   error. Use the loopback transport for live debugger sessions. This is the
-   milestone implemented by the starter.
-2. **Check keyword completion in both editors.** The server now keeps buffer
-   snapshots and answers completion requests. Verify candidate quality and
-   replacement ranges on incomplete input in PyCharm and Neovim.
+1. **Complete — editor loop and syntax diagnostics.** The server synchronizes
+   open buffers and publishes versioned diagnostics on open and edit. It clears
+   them on close and supports loopback TCP for live debugger sessions.
+2. **In progress — keyword completion.** The server keeps buffer snapshots and
+   answers completion requests. Regression tests cover state 1 and the
+   [command targets for the implemented verbs](#command-targets-after-a-verb).
+   State 1 and the command target sets share reference text between hover
+   and completion. Extend coverage to deeper syntax and verify the behavior
+   in both editors.
 3. **Keep analysis usable during edits.** Retain successful ASTs by document
    version, debounce expensive analysis, and discard superseded results.
    Add recovery at tested statement or block boundaries so a broken line can
@@ -152,9 +246,24 @@ permits an identifier. Use the state to decide which catalog entries apply.
    Verify the artifact from an unrelated working directory with the source
    checkouts absent. Keep the checkout launcher for development.
 
-Use the sibling repository's grammar corpus as a source of cases. Keep a small
-LSP suite here for lifecycle, unsaved edits, source positions, and transport.
-Document whether each diagnostic comes from the grammar, source analysis, or
-an optional external reference check.
+## Checkout corpus regression tests
+
+[`tests/test_sibling_corpus.py`](../tests/test_sibling_corpus.py) runs the
+checkout launcher over stdio from a temporary working directory. It opens
+the sibling's `syntax_corpus.json` snippets and standalone fixtures, checks
+their versioned diagnostic notifications, and tests an unsaved error and
+repair in `tests/maintainers/large-file.nft`. The fixture on disk is read once
+and the edits are sent as buffer text.
+
+With the launcher environment set up and pytest available in the sibling
+checkout, run this from the `lsp-nftables` root.
+
+```sh
+../lark-nftables/.venv/bin/python -m pytest -q tests/test_sibling_corpus.py
+```
+
+These checks exercise LSP syntax diagnostics. The sibling's include and
+semantic fixtures can supply future workspace tests as those features become
+available.
 
 [LSP 3.17 specification](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) · [nftables manual](https://netfilter.org/projects/nftables/manpage.html)

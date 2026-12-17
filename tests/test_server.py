@@ -2,7 +2,22 @@ import io
 import subprocess
 import sys
 
+import pytest
+
+from nftables_lsp.analysis import diagnostics
 from nftables_lsp.protocol import read_message, write_message
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"])
+def test_newline_after_incomplete_statement_reports_missing_input(line_break):
+    prefix = "table inet demo {}" + line_break
+    point = {"line": 1, "character": 11}
+    diagnostic, = diagnostics(prefix + "get element" + line_break * 2, "rules.nft")
+    assert diagnostic["message"] == "Incomplete statement before end of line"
+    assert diagnostic["range"] == {"start": point, "end": point}
+    assert diagnostics(
+        prefix + "get element inet demo addresses { 192.0.2.1 }" + line_break * 2, "rules.nft"
+    ) == []
 
 
 def test_stdio_diagnostics_follow_unsaved_edits():

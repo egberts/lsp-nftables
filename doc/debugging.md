@@ -87,7 +87,7 @@ if it offers **Socket**, or with **LSP4IJ** over STDIO using `socat`.
 1. Open this repository in PyCharm and select `.venv/lsp/bin/python` as the
    project interpreter. Close `examples/demo.nft` if it is already open.
 2. Select the shared [**nftables-lsp (TCP)** run configuration](../.run/nftables-lsp-tcp.run.xml)
-   and click **Debug**. It launches `tools/run-lsp.sh --tcp 2087 --verbose`
+   and click **Debug**. It launches `tools/run-lsp.py --tcp 2087 --verbose`
    from the project root using the project interpreter.
 3. Wait for `Listening on 127.0.0.1:2087` in the Debug console before opening
    the ruleset in the editor.
@@ -177,6 +177,31 @@ includes `textDocumentSync` and `completionProvider`.
 Use a clean buffer for this check. An earlier syntax error can prevent the
 server from determining the context at the caret.
 [PyCharm basic completion](https://www.jetbrains.com/help/pycharm/auto-completing-code.html)
+
+### Verify keyword hover
+
+After restarting the checkout server and reconnecting the editor, put the
+caret on `tables` in `list tables inet`. In PyCharm, press **Ctrl+Q** for
+**Quick Documentation**. In Neovim, press **K** in Normal mode. The popup
+shows `list tables [family]`, a short description, and a link to the nftables
+manual. Complete `list ta` and select `tables` in the completion list to see
+the same help. In LSP4IJ's **Traces** tab, the `initialize` response should
+include `hoverProvider: true`. Invoke **Quick Documentation** and look for
+a `textDocument/hover` request and a response containing `list tables [family]`.
+Try this on the first line of a clean `.nft` buffer. The server returns hover
+help only for keywords with a documentation entry in that context, and an
+earlier syntax error can prevent it from recognizing the context.
+You can return to the first character of a documented keyword after editing
+farther down the buffer. Hover uses the current caret position and the text
+before the keyword to find its context.
+
+In a buffer starting with `table inet demo {}`, invoke Quick Documentation
+on the first `t`. The trace should show `textDocument/hover` at zero-based
+position `(0, 0)` with help containing `table [family] <name> { … }`.
+
+For `get`, try `get element inet demo addresses { 192.0.2.1 }` on the first
+line. Quick Documentation on `get` or `element` shows the same syntax and
+manual link as selecting `element` in the completion popup after `get el`.
 
 ### Trigger the breakpoint and check the diagnostic
 

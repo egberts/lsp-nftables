@@ -1,2 +1,2 @@
--e ../lark-nftables
--e .[test]
+lark>=1.1,<2
+pytest>=8,<9
